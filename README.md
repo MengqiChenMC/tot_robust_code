@@ -34,7 +34,7 @@ These arguments are all optional.
   - Splitting parameters: `-s` or `--splitting_params`. Default = `['None', 'None', 'None']`. E.g. `-s ME cr cl`
   - Include NLS in the plot: `-n` or `--include_nls`. It is a store_true argument.
 
-Below is a list of commands to run all scripts. You need to define `experiment_name` (string) and `testing_flag` (true or false).
+Below is a list of commands to run all scripts. You need to define `experiment_name` (string) and `testing_flag` (`-t` or `--test` if testing, nothing otherwise).
 ```
 python3 scripts/CAS.py -e "$experiment_name" $testing_flag
 python3 scripts/Engel_reliability.py -e "$experiment_name" $testing_flag
