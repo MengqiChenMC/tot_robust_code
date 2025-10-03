@@ -36,9 +36,9 @@ These arguments are all optional.
 
 Below is a list of commands to run all scripts. You need to define `experiment_name` (string) and `testing_flag` (`-t` or `--test` if testing, nothing otherwise).
 ```
+python3 scripts/sig_berkson.py -e "$experiment_name" -m method -n -s None None None $testing_flag
+python3 scripts/sig_classical.py -e "$experiment_name" -m method -n -s None None None $testing_flag
 python3 scripts/CAS.py -e "$experiment_name" $testing_flag
 python3 scripts/Engel_reliability.py -e "$experiment_name" $testing_flag
 python3 scripts/Engel_variance.py -e "$experiment_name" $testing_flag
-python3 scripts/sig_berkson.py -e "$experiment_name" -m method -n -s None None None $testing_flag
-python3 scripts/sig_classical.py -e "$experiment_name" -m method -n -s None None None $testing_flag
 ```
