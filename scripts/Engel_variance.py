@@ -198,38 +198,38 @@ summary = (df
 sd_csv = os.path.join(out_dir, "theta_stddevs.csv")
 summary.to_csv(sd_csv, index=False)
 
-n_rho = len(rho_grid)
-fig, axes = plt.subplots(3, n_rho,
-                         figsize=(3.5 * n_rho, 9),
-                         sharey="row",
-                         constrained_layout=True)
+# n_rho = len(rho_grid)
+# fig, axes = plt.subplots(3, n_rho,
+#                          figsize=(3.5 * n_rho, 9),
+#                          sharey="row",
+#                          constrained_layout=True)
 
-theta_rows = ["theta_0", "theta_1", "theta_2"]
+# theta_rows = ["theta_0", "theta_1", "theta_2"]
 
-for c, rho in enumerate(rho_grid):
-    df_rho = df[df["reliability"] == rho]
-    for r_plot, t in enumerate(theta_rows):
-        ax = axes[r_plot, c] if n_rho > 1 else axes[r_plot]
-        data = [df_rho[df_rho["method"] == m][t].values for m in methods]
-        ax.boxplot(data, labels=methods, showfliers=False)
-        if r_plot == 0:
-            ax.set_title(rf"$\rho=\sigma_N^2/\sigma_X^2={rho:.2f}$", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(t, fontsize=10)
-        if r_plot == 2:
-            ax.set_xticklabels(methods, rotation=45, ha="right")
+# for c, rho in enumerate(rho_grid):
+#     df_rho = df[df["reliability"] == rho]
+#     for r_plot, t in enumerate(theta_rows):
+#         ax = axes[r_plot, c] if n_rho > 1 else axes[r_plot]
+#         data = [df_rho[df_rho["method"] == m][t].values for m in methods]
+#         ax.boxplot(data, labels=methods, showfliers=False)
+#         if r_plot == 0:
+#             ax.set_title(rf"$\rho=\sigma_N^2/\sigma_X^2={rho:.2f}$", fontsize=10)
+#         if c == 0:
+#             ax.set_ylabel(t, fontsize=10)
+#         if r_plot == 2:
+#             ax.set_xticklabels(methods, rotation=45, ha="right")
 
-fig.suptitle(r"Distribution of $\hat\theta$ across methods, $\rho=\sigma_N^2/\sigma_X^2$ & replicates",
-             fontsize=12)
-plot_file = os.path.join(out_dir, "theta_boxplots.png")
-fig.savefig(plot_file, dpi=300)
+# fig.suptitle(r"Distribution of $\hat\theta$ across methods, $\rho=\sigma_N^2/\sigma_X^2$ & replicates",
+#              fontsize=12)
+# plot_file = os.path.join(out_dir, "theta_boxplots.png")
+# fig.savefig(plot_file, dpi=300)
 
 print("✅  Finished.  Outputs saved to:")
 print(f"   • {all_csv}")
 print(f"   • {sd_csv}")
-print(f"   • {plot_file}")
+#print(f"   • {plot_file}")
 
-theta_df = all_csv
+theta_df = df
 
 # normalise reliability to float with limited precision to avoid floating glitches
 theta_df["reliability"] = theta_df["reliability"].astype(float)
