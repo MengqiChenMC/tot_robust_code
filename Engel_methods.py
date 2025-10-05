@@ -40,16 +40,6 @@ def quad_fun(theta,x):
 def sig_fun(theta, x):
     return jnp.divide(theta[0],(1+jnp.exp(-theta[1]*(x-theta[2]))))
 
-# def npl_fit(seed, W, Y, sigma_u2, sigma_eps2,sigma_x2,mu_x, initial_param):
-#   data = np.column_stack((np.log(W), Y))
-#   npl_class = get_npl_class('npl_HMC_classical_imp')
-#   npl_ = npl_class(data, B = 100, m=1, num_pseudos = 3, c = 0.001, T = 100, seed = seed, lx=-1, ly=-1, prior=math.sqrt(sigma_u2), scale_x = math.sqrt(sigma_x2), loc_x = mu_x, func = quad_fun, scale_eps = math.sqrt(sigma_eps2), initial_param = initial_param)
-# #   npl_class = get_npl_class('npl_joint_classical')
-# #   npl_ = npl_class(data, B = 100, m=1, c = 1, T = 100, seed = seed, lx=-1, ly=-1, prior=math.sqrt(sigma_u2), scale_x = math.sqrt(sigma_x2), loc_x = mu_x, func = quad_fun, scale_eps = math.sqrt(sigma_eps2), initial_param = initial_param)
-#   npl_.draw_samples()
-#   sample = npl_.sample
-#   sample = sample.reshape((100, 3))
-#   return np.mean(sample,axis=0)
 
 def npl_fit(seed, W, Y, sigma_u2, sigma_eps2, sigma_x2, mu_x, initial_param,
             return_draws=False):
@@ -92,29 +82,6 @@ def simex_quadratic(lnW, Y, W, sigma_u2, B=200, lambdas=(0.5, 1.0, 1.5, 2.0)):
     theta_simex = [np.polyval(np.polyfit(t, coefs_lambda[:, j], 2), 0.0) for j in range(3)]
     return np.array(theta_simex)
 
-
-def simex_quadratic_bootstrap(lnW, Y, rho, B_boot=400, B_lambda=60,
-                              lambdas=(0.5, 1.0, 1.5, 2.0), seed=0):
-    """
-    Bootstrap uncertainty for SIMEX under log-classical error.
-    For each bootstrap sample, recompute sigma_u2=(1-rho)*Var(lnW_b) and run SIMEX.
-    Returns an array of shape (B_boot, 3) with (theta0,theta1,theta2) draws.
-    """
-    rng = np.random.default_rng(seed)
-    n = len(lnW)
-    theta_draws = []
-    for _ in range(B_boot):
-        idx = rng.integers(0, n, size=n)         # row bootstrap
-        lnW_b, Y_b = lnW[idx], Y[idx]
-        s2_w_b = np.var(lnW_b, ddof=1)
-        sigma_u2_b = (1.0 - rho) * s2_w_b
-        theta_b = simex_quadratic(lnW_b, Y_b, W=None,
-                                  sigma_u2=sigma_u2_b, B=B_lambda,
-                                  lambdas=lambdas)
-        theta_draws.append(theta_b)
-    return np.vstack(theta_draws)
-
-
 def predict_EY_given_W(theta, W_vec, sigma_u2, mu_x, sigma_x2, S=3000):
     """
     Approximate  E[g(theta, X) | W]  where ln W = ln X + N,
@@ -133,36 +100,5 @@ def predict_EY_given_W(theta, W_vec, sigma_u2, mu_x, sigma_x2, S=3000):
     g_vals = theta[0] + theta[1] * lnX_draws + theta[2] * lnX_draws**2
     return g_vals.mean(axis=0)                 # length n
 
-def mmd2_unbiased(X, Y, gamma):
-    """
-    Unbiased MMD² between two samples X (n×d) and Y (m×d)
-    with Gaussian kernel k(u,v)=exp(-γ‖u-v‖²).
-    """
-    Kxx = np.exp(-gamma * euclidean_distances(X, squared=True))
-    Kyy = np.exp(-gamma * euclidean_distances(Y, squared=True))
-    Kxy = np.exp(-gamma * euclidean_distances(X, Y, squared=True))
-    n, m = X.shape[0], Y.shape[0]
-    np.fill_diagonal(Kxx, 0)         # unbiased
-    np.fill_diagonal(Kyy, 0)
-    term_x  = Kxx.sum() / (n*(n-1))
-    term_y  = Kyy.sum() / (m*(m-1))
-    term_xy = Kxy.mean()
-    return term_x + term_y - 2*term_xy
-
-def make_mmd_storer(W_tr, Y_tr, W_te, Y_te, mmd_dict):
-
-    stdW_tr   = (W_tr - W_tr.mean()) / W_tr.std()
-    train_pairs = np.column_stack([stdW_tr, Y_tr])
-    gamma      = 1.0 / np.median(euclidean_distances(train_pairs,
-                                                     squared=True))
-    # ---------- define and return the closure --------------------------
-    def store_mmd(name, y_pred):
-        stdW_te = (W_te - W_tr.mean()) / W_tr.std()
-        XY_obs  = np.column_stack([stdW_te, Y_te])
-        XY_sim  = np.column_stack([stdW_te, y_pred])
-        mmd_val = mmd2_unbiased(XY_obs, XY_sim, gamma)
-        mmd_dict[name].append(mmd_val)
-
-    return store_mmd
 
 

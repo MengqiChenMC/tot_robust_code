@@ -4,7 +4,6 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 import statsmodels.api as sm
-from linearmodels.iv import IV2SLS
 import pickle
 from matplotlib.lines import Line2D
 
@@ -80,7 +79,7 @@ eng = sm.datasets.engel.load_pandas().data.rename(
 eng['W']    /= 1000.0      # k-Francs
 eng['food'] /= 1000.0
 
-# De-duplicate incomes by tiny jitter (avoids IV singularities)
+# De-duplicate incomes by tiny jitter (avoids singularities)
 eps = 1e-5
 w_dup, idx, cnt = np.unique(eng['W'], return_index=True, return_counts=True)
 for v in w_dup[cnt > 1]:
@@ -107,35 +106,17 @@ R             = 100 if not testing else 5
 ols  = sm.OLS(Y_obs, np.column_stack([np.ones_like(lnW), lnW, lnW**2])).fit()
 theta_ols = np.asarray(ols.params) 
 
-# ---- IV-2SLS ----------------------------------------------------
-lnW_c = lnW - lnW.mean()                     # centre to avoid collinearity
-Z      = np.column_stack([lnW_c**3, lnW_c**2])   # instruments w/out intercept
-exog   = np.ones(len(W_obs))                     # intercept
-endog  = np.column_stack([lnW, lnW**2])          # two endogenous regressors
 
-try:
-    iv_fit = IV2SLS(Y_obs, exog=exog, endog=endog, instruments=Z).fit()
-except ValueError as err:                         # rare singular‐matrix case
-    print(f'IV2SLS failed ({err}); reverting to OLS.')
-    iv_fit = sm.OLS(Y_obs,
-                    np.column_stack([np.ones_like(lnW), lnW, lnW**2])).fit()
-
-theta_iv = np.asarray(iv_fit.params)
-cov_iv   = (iv_fit.cov if hasattr(iv_fit, "cov")
-                       else iv_fit.cov_params().values)
-
-# ------------------------------------------------------------------
-# Prediction grid + helper functions -------------------------------
 x_grid = np.linspace(W_obs.min(), W_obs.max(), 200)
 ln_xg  = np.log(x_grid)
 
 # ===== Uncertainty band helpers =====
 ALPHA = 0.05
-B_OLS_IV = 4000 if not testing else 800
+B_OLS = 4000 if not testing else 800
 B_SIMEX_BOOT = 400 if not testing else 100
 B_SIMEX_LAMBDA = 80  if not testing else 40
 
-def const_band_and_draws(theta_hat, cov, B=B_OLS_IV, seed=0):
+def const_band_and_draws(theta_hat, cov, B=B_OLS, seed=0):
     """Gaussian parameter draws -> mean-function bands on x_grid."""
     rng = np.random.default_rng(seed)
     theta_draws = rng.multivariate_normal(theta_hat, cov, size=B)  # B×3
@@ -193,10 +174,7 @@ def const_band(theta_hat, cov, B=1000, seed=0):
 
 # -------------------- NEW: variance mapping for ρ = Var(N)/Var(log X) --------------------
 def latent_log_income_params(W_vec, rho_ratio):
-    """
-    Given W (levels), with ln W = ln X + N, and ρ = Var(N)/Var(ln X),
-    return (sigma_u2, sigma_x2, mu_x) under the Gaussian working model for ln X.
-    """
+
     lnW_local = np.log(np.asarray(W_vec))
     s2_w = np.var(lnW_local, ddof=1)            # Var(ln W) = Var(ln X) + Var(N)
     sigma_x2 = s2_w / (1.0 + float(rho_ratio))  # Var(ln X)
@@ -206,14 +184,8 @@ def latent_log_income_params(W_vec, rho_ratio):
 
 def simex_quadratic_bootstrap(lnW, Y, rho_ratio, B_boot=400, B_lambda=60,
                               lambdas=(0.5, 1.0, 1.5, 2.0), seed=0):
-    """
-    Bootstrap uncertainty for SIMEX under the error–variance ratio ρ = Var(N)/Var(ln X).
-    For each bootstrap sample, recompute s2_w_b = Var(ln W_b), then set:
-        sigma_x2_b = s2_w_b / (1 + ρ),  sigma_u2_b = ρ * sigma_x2_b,
-    and run SIMEX on that sample with sigma_u2_b.
-    Returns an array of shape (B_boot, 3) with (theta0,theta1,theta2) draws.
-    """
     rng = np.random.default_rng(seed)
+    np.random.seed(seed + 1_000_000)
     n = len(lnW)
     theta_draws = []
     for _ in range(B_boot):
@@ -231,7 +203,6 @@ def simex_quadratic_bootstrap(lnW, Y, rho_ratio, B_boot=400, B_lambda=60,
 
 # covariance matrices from the fitted models -----------------------
 cov_ols = ols.cov_params()
-cov_iv  = (iv_fit.cov if hasattr(iv_fit, "cov") else iv_fit.cov_params().values)
 
 ref_pred = {}
 theta_draws_store = {}  # to save for re-plotting
@@ -239,11 +210,6 @@ theta_draws_store = {}  # to save for re-plotting
 m_, l_, u_, ols_theta_draws = const_band_and_draws(theta_ols, cov_ols, seed=123)
 ref_pred['OLS'] = (m_, l_, u_)
 theta_draws_store['OLS'] = ols_theta_draws
-
-m_, l_, u_, iv_theta_draws = const_band_and_draws(theta_iv,  cov_iv,  seed=456)
-ref_pred['IV']  = (m_, l_, u_)
-theta_draws_store['IV'] = iv_theta_draws
-
 
 def preds(theta):      # helper
     return theta[0] + theta[1]*ln_xg + theta[2]*ln_xg**2
@@ -293,29 +259,16 @@ w_grid = empirical_weights(x_grid, W_obs)
 S_simex = reliability_sensitivity(curve_means_for_S['SIMEX'], w_grid, reliabilities)
 S_npl   = reliability_sensitivity(curve_means_for_S['NPL'],   w_grid, reliabilities)
 S_ols   = 0.0  # ρ-invariant
-S_iv    = 0.0  # ρ-invariant
 
 rs_df = pd.DataFrame({
-    'method': ['SIMEX','NPL','OLS','IV'],
-    'S_index': [S_simex, S_npl, S_ols, S_iv],
-    'n_rho': [len(reliabilities)]*4,
-    'grid_len': [len(x_grid)]*4,
-    'weighting': ['empirical_W']*4
+    'method': ['SIMEX','NPL','OLS'],
+    'S_index': [S_simex, S_npl, S_ols],
+    'n_rho': [len(reliabilities)]*3,
+    'grid_len': [len(x_grid)]*3,
+    'weighting': ['empirical_W']*3
 })
 rs_df.to_csv(os.path.join(out_dir, 'reliability_sensitivity_index.csv'),
              index=False)
-
-
-cols_base = {'OLS': '#1f77b4', 'IV': '#ff7f0e'}   # keep reference colours
-cmap      = plt.cm.viridis                        # same map for both panels
-
-def add_baselines(ax):
-    """scatter + OLS & IV with bands"""
-    ax.scatter(W_obs, Y_obs, s=12, alpha=.35, c='grey', label='(W,Y) data')
-    for m, c in cols_base.items():
-        m_, l_, u_ = ref_pred[m]
-        ax.plot(x_grid, m_, c=c, lw=2, label=m)
-        ax.fill_between(x_grid, l_, u_, color=c, alpha=.18)
 
 
 FS_TITLE   = 20
@@ -424,76 +377,14 @@ with open(os.path.join(out_dir, 'plotting_data.pkl'), 'wb') as f:
         'ln_xg':        ln_xg,
         'alpha':        ALPHA,
         'reliabilities':reliabilities,
-        'ref_pred':     ref_pred,                # OLS/IV mean & bands
+        'ref_pred':     ref_pred,                # OLS mean & bands
         'bands': {
             'SIMEX': simex_bands,
             'NPL':   npl_bands
         },
         'theta_draws': {
             'OLS':   theta_draws_store['OLS'],   # arrays of theta draws
-            'IV':    theta_draws_store['IV'],
             'SIMEX': simex_theta_draws,          # dict[rho] -> draws
             'NPL':   npl_theta_draws            # dict[rho] -> draws
         }
     }, f)
-
-
-B_S = 2000 if not testing else 400
-rng = np.random.default_rng(24601)
-
-def _S_reps_from_theta_draws(theta_draws_by_rho, reliabilities, ln_xg, weights, B=B_S):
-    """
-    For each replicate:
-      - sample one theta draw per ρ
-      - build curves on ln_xg
-      - compute S with the provided weights over x_grid
-    Returns an array of S values (length B).
-    """
-    n_rho = len(reliabilities)
-    G     = len(ln_xg)
-    reps  = np.empty(B, dtype=float)
-
-    for b in range(B):
-        H = np.empty((n_rho, G), dtype=float)
-        for j, rho in enumerate(reliabilities):
-            draws = theta_draws_by_rho[rho]              # (D × 3)
-            idx   = rng.integers(0, draws.shape[0])      # sample 1 draw
-            th    = draws[idx]
-            H[j, :] = th[0] + th[1]*ln_xg + th[2]*(ln_xg**2)
-
-        Hbar  = H.mean(axis=0, keepdims=True)            # 1 × G
-        diffs = H - Hbar
-        S2    = (diffs**2 * weights[None, :]).sum(axis=1)  # length n_rho
-        reps[b] = float(np.sqrt(S2.mean()))
-    return reps
-
-def _summarise_S(S_hat, reps, method):
-    return {
-        'method': method,
-        'S_hat': float(S_hat),
-        'S_mean': float(np.mean(reps)),
-        'S_sd': float(np.std(reps, ddof=1)),
-        'S_q025': float(np.quantile(reps, 0.025)),
-        'S_q975': float(np.quantile(reps, 0.975)),
-        'B_reps': int(len(reps)),
-        'n_rho': int(len(reliabilities)),
-        'grid_len': int(len(x_grid)),
-        'weighting': 'empirical_W'
-    }
-
-# Build CI via parameter-draw resampling (SIMEX & NPL)
-S_simex_reps = _S_reps_from_theta_draws(simex_theta_draws, reliabilities, ln_xg, w_grid)
-S_npl_reps   = _S_reps_from_theta_draws(npl_theta_draws,   reliabilities, ln_xg, w_grid)
-
-ci_rows = [
-    _summarise_S(S_simex, S_simex_reps, 'SIMEX'),
-    _summarise_S(S_npl,   S_npl_reps,   'NPL'),
-    _summarise_S(S_ols,   np.zeros_like(S_simex_reps), 'OLS'),
-    _summarise_S(S_iv,    np.zeros_like(S_simex_reps), 'IV'),
-]
-ci_df = pd.DataFrame(ci_rows)
-ci_path = os.path.join(out_dir, 'reliability_sensitivity_index_ci.csv')
-ci_df.to_csv(ci_path, index=False)
-
-print('📦  Saved S-index uncertainty to:', ci_path)
-print(ci_df[['method','S_hat','S_q025','S_q975','S_mean','S_sd']])

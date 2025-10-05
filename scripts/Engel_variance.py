@@ -4,7 +4,6 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 import statsmodels.api as sm
-from linearmodels.iv import IV2SLS
 
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -76,7 +75,9 @@ out_dir = os.path.join('data_from_scripts/Engel', args.experiment_name)
 os.makedirs(out_dir, exist_ok=True)
 os.makedirs(os.path.dirname(progress_file), exist_ok=True)
 
-# ════════════════════════ helper for new ρ = σ_N² / σ_X² ═════════════════════
+seed_jitter = 1901
+rng_jitter  = np.random.default_rng(seed_jitter)
+
 def decompose_log_variances_ratio(W_vec, rho_ratio):
     lnW = np.log(W_vec)
     s2_w = np.var(lnW, ddof=1)
@@ -92,13 +93,13 @@ eng['food'] /= 1000.0
 W_obs, Y_obs = eng['W'].values, eng['food'].values
 
 def unique_with_jitter(x, eps=1e-5):
-    """Add tiny, random jitter to duplicate entries to avoid singular IV matrices."""
+    """Add tiny, random jitter to duplicate entries to avoid singularities."""
     x = x.copy()
     vals, idx, cnt = np.unique(x, return_index=True, return_counts=True)
     dup_vals = vals[cnt > 1]
     for v in dup_vals:
         dup_idx = np.where(x == v)[0]
-        jitter = eps * np.random.default_rng(0).permutation(len(dup_idx))
+        jitter = eps * rng_jitter.permutation(len(dup_idx))
         x[dup_idx] += jitter
     return x
 
@@ -111,9 +112,13 @@ sig_eps2 = rlm.resid.var(ddof=1)
 
 rho_grid = [0.0001, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80]
 
-methods       = ["OLS", "IV", "SIMEX", "NPL"]
+methods       = ["OLS", "SIMEX", "NPL"]
 subset_frac = 0.8
 R = 100 if not testing else 5
+
+seed_npl_base   = 13   
+seed_simex_base = 2301   
+
 seed = 13
 rng_global = np.random.default_rng(seed)
 
@@ -143,25 +148,14 @@ with open(progress_file, 'w') as pf:
         theta_ols = np.asarray(ols_fit.params)
         result_dict["OLS"] = theta_ols
 
-        
-        lnW_c = lnW_sub - lnW_sub.mean()
-        Z = np.column_stack([lnW_c**3, lnW_c**2])
-        exog  = np.ones((len(W_sub), 1))                   # 2D intercept (as in linearmodels)
-        endog = np.column_stack([lnW_sub, lnW_sub**2])
-        try:
-            iv_fit = IV2SLS(Y_sub, exog=exog, endog=endog, instruments=Z).fit()
-            theta_iv = np.asarray(iv_fit.params).squeeze()
-        except ValueError:
-            theta_iv = theta_ols
-        result_dict["IV"] = theta_iv
-
-        
         for rho in tqdm(rho_grid,
                         desc=f"ρ sweep (iter {r})",
                         file=pf, leave=False):
             
             sig_u2, sig_x2, mu_x = decompose_log_variances_ratio(W_sub, rho)
             
+            # Set an independent, deterministic seed for SIMEX at each (r, rho)
+            np.random.seed(seed_simex_base + r * 1_000_003 + int(round(rho * 1_000_000)))
             theta_simex = simex_quadratic(lnW_sub, Y_sub, W_sub, sig_u2)
 
             init_theta = np.append(theta_ols, math.sqrt(sig_eps2))
@@ -172,7 +166,6 @@ with open(progress_file, 'w') as pf:
                                   initial_param=init_theta)
 
             for m, theta in (("OLS", theta_ols),
-                             ("IV",  theta_iv),
                              ("SIMEX", theta_simex),
                              ("NPL",   theta_npl)):
                 records.append({
@@ -195,39 +188,30 @@ summary = (df
                 sd_theta_1=("theta_1", "std"),
                 sd_theta_2=("theta_2", "std"))
            .reset_index())
+summary.loc[:, ["sd_theta_0", "sd_theta_1", "sd_theta_2"]] *= 100
+# Append two rows: mean across rho for SIMEX and NPL-HMC
+mean_by_method = (
+    summary[summary["method"].isin(["SIMEX", "NPL"])]
+    .groupby("method")[["sd_theta_0", "sd_theta_1", "sd_theta_2"]]
+    .mean()
+    .reset_index()
+)
+mean_by_method["reliability"] = "MEAN"
+# Label NPL as NPL-HMC in the appended summary rows
+mean_by_method["method"] = mean_by_method["method"]
+# Keep column order consistent
+mean_by_method = mean_by_method[["reliability", "method", "sd_theta_0", "sd_theta_1", "sd_theta_2"]]
+summary = pd.concat([summary, mean_by_method], ignore_index=True)
+
+
 sd_csv = os.path.join(out_dir, "theta_stddevs.csv")
 summary.to_csv(sd_csv, index=False)
 
-# n_rho = len(rho_grid)
-# fig, axes = plt.subplots(3, n_rho,
-#                          figsize=(3.5 * n_rho, 9),
-#                          sharey="row",
-#                          constrained_layout=True)
-
-# theta_rows = ["theta_0", "theta_1", "theta_2"]
-
-# for c, rho in enumerate(rho_grid):
-#     df_rho = df[df["reliability"] == rho]
-#     for r_plot, t in enumerate(theta_rows):
-#         ax = axes[r_plot, c] if n_rho > 1 else axes[r_plot]
-#         data = [df_rho[df_rho["method"] == m][t].values for m in methods]
-#         ax.boxplot(data, labels=methods, showfliers=False)
-#         if r_plot == 0:
-#             ax.set_title(rf"$\rho=\sigma_N^2/\sigma_X^2={rho:.2f}$", fontsize=10)
-#         if c == 0:
-#             ax.set_ylabel(t, fontsize=10)
-#         if r_plot == 2:
-#             ax.set_xticklabels(methods, rotation=45, ha="right")
-
-# fig.suptitle(r"Distribution of $\hat\theta$ across methods, $\rho=\sigma_N^2/\sigma_X^2$ & replicates",
-#              fontsize=12)
-# plot_file = os.path.join(out_dir, "theta_boxplots.png")
-# fig.savefig(plot_file, dpi=300)
 
 print("✅  Finished.  Outputs saved to:")
 print(f"   • {all_csv}")
 print(f"   • {sd_csv}")
-#print(f"   • {plot_file}")
+
 
 theta_df = df
 
@@ -268,6 +252,6 @@ across_df = pd.DataFrame(rows)
 across_out = os.path.join(out_dir, "theta_variances_across_rho_subset.csv")
 across_df.to_csv(across_out, index=False)
 
-print("\n=== Across-ρ variance (mean over replications of Var across ρ = {0.6,0.7,0.8,0.9}) ===")
+print("\n=== Across-ρ variance (mean over replications of Var across ρ ===")
 print(across_df.to_string(index=False))
 print(f"Saved → {across_out}")
