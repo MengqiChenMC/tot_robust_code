@@ -42,17 +42,17 @@ else:
 seed = 123
 rng = np.random.default_rng(seed)
 
-FILE   = 'doubly_robust_NPL_Berkson/CASschools.csv'
+FILE_path = os.path.join(parent_dir, 'CASschools.csv')
+#FILE   = 'doubly_robust_NPL_Berkson/CASschools.csv'
 COL_W  = "avg_income"     # observed regressor  (W)
 COL_X  = "income"         # latent true regressor  (X)
 COL_Y  = "score"          # response variable     (Y)
-df  = pd.read_csv(FILE)
+df  = pd.read_csv(FILE_path)
 df   = df[[COL_W, COL_X, COL_Y]].dropna()
 W_raw, X_true, Y_raw = df[COL_W].values, df[COL_X].values, df[COL_Y].values
-
-W_raw  = (W_raw  - W_raw.mean()) / W_raw.std()
-X_true = (X_true - X_true.mean()) / X_true.std()
-Y_raw  = (Y_raw  - Y_raw.mean()) / Y_raw.std()
+Y_raw = Y_raw/200  # rescaling for numerical stability
+W_raw = W_raw/10
+X_true = X_true/10
 
 # oracle θ̂ (OLS on true X) and "true" variances
 theta_oracle = fit_ols_W(X_true, Y_raw)
@@ -62,15 +62,14 @@ R        = 100 if not testing else 5
 m_total  = 5 if not testing else 2
 shift    = 6
 
-def contaminate(arr, ratio, scale):
+def contaminate(arr, ratio, shift):
     n   = len(arr)
     k   = int(round(ratio * n))
     idx = rng.choice(n, size=k, replace=False)
     out = arr.copy()
-    out[idx] += shift
+    out[idx] += shift * arr.std()
     return out, idx
 
-# ratios in [0, …] (only Y is contaminated)
 ratios_Y = np.linspace(0.05, 0.25, m_total)
 
 # results container
@@ -83,7 +82,7 @@ with open(progress_file, 'w') as f:
         tqdm.write(f"Currently simulating: rY={rY:.2f}", file=f)
 
         # fixed contaminated sample (held constant across reps for this rY)
-        Yc, idx_Ycont = contaminate(Y_raw, rY, scale=10 * Y_raw.std(ddof=1))
+        Yc, idx_Ycont = contaminate(Y_raw, rY, shift=shift)
         Wc = W_raw
         scatter_records.append({'rY': rY, 'Wc': Wc.copy(), 'Yc': Yc.copy()})
 

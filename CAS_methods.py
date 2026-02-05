@@ -164,9 +164,8 @@ def evaluate_methods(W, X, Y, estimators, theta_oracle, cont_idx=None):
 
         # ---- θ normalised-MSE -----------------------------------
         mse_theta  = ((theta - theta_oracle) ** 2).mean()
-        norm_theta_oracle = (theta_oracle ** 2).mean()      # sum(θᵢ²)/n
-        nmse_theta = mse_theta / norm_theta_oracle
-
+        #norm_theta_oracle = (theta_oracle ** 2).mean()      # sum(θᵢ²)/n
+        nmse_theta = np.sqrt(mse_theta) 
         # ----------------------------------------------------------
 
         # ---- prediction error on *clean* Y using true X ----------
