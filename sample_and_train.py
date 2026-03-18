@@ -183,8 +183,8 @@ def train_(params):
     prior = scale_nu * prior_coef if prior_coef != 100 else prior_coef
     ls_estimator, ls_y_error_estimator = get_naive_estimator(data, func, seed)
     mse = sum(np.asarray((ls_estimator - theta_star)**2))
-    initial_param = np.append(ls_estimator,ls_y_error_estimator)
-    #initial_param = np.append(theta_star,ls_y_error_estimator)
+    #initial_param = np.append(ls_estimator,ls_y_error_estimator)
+    initial_param = np.append(theta_star,scale_eps)
 
     npl_class = get_npl_class(method)
 

@@ -103,9 +103,9 @@ else:
     seed = np.arange(10,110,1)
     n = jnp.array([100])
     m = jnp.array([1])
-    prior_coef = jnp.array([0.7]) # 100 gives the t distribution
+    prior_coef = jnp.array([1]) # 100 gives the t distribution
     scale_nu = jnp.array([1.0,1.5,2.0,2.5,3.0]) # Specify different values of stadnard deviation of ME (try as many as you want)
-    c = jnp.array([0.0001]) # You can also try different values of c parameter in DP
+    c = jnp.array([1000]) # You can also try different values of c parameter in DP
     w_x_dist = ['normal']
     num_pseudo = jnp.array([3])
 

@@ -71,7 +71,8 @@ class npl():
     def loss(self, rng, theta, D, xsample):
         """Function to calculate the MMD-based loss for the Gaussian model"""
 
-        var_eps = (self.scale_eps*2)**2   # reparametrisation to ensure variance of residual error is positive
+        #var_eps = (self.scale_eps*2)**2
+        var_eps = (self.scale_eps)**2   # reparametrisation to ensure variance of residual error is positive
         N = len(xsample) # be careful with the sizes!
         y = jax.random.multivariate_normal(rng, self.func(theta,xsample), var_eps*jnp.eye(N))
         kyy = k_jax(xsample,y,xsample,y, self.lx, self.ly)

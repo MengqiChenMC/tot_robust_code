@@ -6,9 +6,9 @@
   pip3 install -r requirements.txt
   ```
 - The scripts for reproducing the experiments are in the `scripts` folder. There are five scripts: `sig_berkson.py` and `sig_classical.py` run the synthetic experiments for Berkson and classical ME, respectively. 
-  - `sig_berkson.py` and `sig_classical.py` run the synthetic experiments for Berkson and classical ME, respectively (Fig. 3). 
-  - `CAS.py` runs the Californian school data experiment (Fig. 4 and Table 3). The `CASschools.csv` file is constructed from the [California Test Score Data](https://rdrr.io/cran/AER/man/CASchools.html) in the `AER` R package
-  - `Engel_reliability.py` runs the Engel curve analysis for a range of rho values (Fig. 5), and `Engel_variance.py` investigates the variance of each method through subsampling (Tables 4-5).
+  - `sig_berkson.py` and `sig_classical.py` run the synthetic experiments for Berkson and classical ME, respectively (Fig. 4). 
+  - `LIDAR.py` runs the LIDAR data experiment (Fig. 5 and Table 3). The `lidar.csv` file is downloaded from the [lidar dataset](https://rdrr.io/cran/SemiPar/man/lidar.html) in the `SemiPar` R package
+  - `Engel_reliability.py` runs the Engel curve analysis for a range of rho values (Fig. 6), and `Engel_variance.py` investigates the variance of each method through subsampling (Tables 4-5).
   - To run the scripts, use the following command format:
   ```sh
   python3 scripts/sig_berkson.py

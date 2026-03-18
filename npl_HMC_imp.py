@@ -70,7 +70,8 @@ class npl():
     def loss(self, rng, theta, D, xsample):
         """Function to calculate the MMD-based loss for the Gaussian model"""
 
-        var_eps = (self.scale_eps*2)**2   # reparametrisation to ensure variance of residual error is positive
+        #var_eps = (self.scale_eps*2)**2
+        var_eps = (self.scale_eps)**2   # reparametrisation to ensure variance of residual error is positive
         N = len(xsample) # be careful with the sizes!
         y = jax.random.multivariate_normal(rng, self.func(theta,xsample), var_eps*jnp.eye(N))
         kyy = k_jax(xsample,y,xsample,y, self.lx, self.ly)
@@ -121,7 +122,7 @@ class npl():
         y_tilde_samples = np.zeros((self.B, self.T, self.num_groups))
         for s in range(num_samples):
             # Sample theta from its prior distribution
-            sampled_theta = np.random.normal(loc=self.initial_param[:-1], scale=2.0, size=len(self.initial_param[:-1]))
+            sampled_theta = np.random.normal(loc=self.initial_param[:-1], scale=1.0, size=len(self.initial_param[:-1]))
             
             # Generate y_tilde using the sampled theta
             y_tilde = norm.rvs(

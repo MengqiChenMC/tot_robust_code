@@ -13,8 +13,7 @@ import scipy.spatial.distance as distance
 from scipy.stats import dirichlet, multivariate_normal, multivariate_t, norm
 
 from gaussian_kernel import *
-from HMC_class_alter import HMC_alter
-
+from HMC_class_alter import HMC_alter, HMC_alter_sig4
 # NPL class
 class npl():
     """This class contains functions to perform NPL inference for any of the models in models.py.
@@ -63,6 +62,7 @@ class npl():
         self.scale_eps = scale_eps
         self.generator = np.random.default_rng(seed=self.seed)
         self.initial_param = initial_param
+        self.p = len(self.initial_param)  # keep parameter dimension consistent
 
     @staticmethod
     def _normalise(arr):
@@ -154,13 +154,16 @@ class npl():
 
 
         def take_sample(w_all, x_tilde_all, y_tilde_all, y_vec, rng):
-            hmc = HMC_alter([self.data[:, 0]],
-                            [self.data[:, 1]],
-                            self.func,
-                            self.scale_eps,
-                            self.prior,
-                            self.initial_param[:-1],
-                            1)  # total n not per‑group
+            HMC_cls = HMC_alter_sig4 if self.func.__name__ == "sig4_fun" else HMC_alter
+            hmc = HMC_cls(
+                [self.data[:,0]],
+                [self.data[:,1]],
+                self.func,
+                self.scale_eps,
+                self.prior,
+                self.initial_param[:-1],
+                1
+            )
             X_pseudo_all, _, self.MH_sample = hmc.sample(10000, 5000, num_pseudos=self.num_pseudos,seed=self.seed)
             # Flatten to 1‑D (expected by downstream code)
             X_pseudo_all = jnp.ravel(X_pseudo_all)

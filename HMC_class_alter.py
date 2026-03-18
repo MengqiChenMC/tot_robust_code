@@ -308,3 +308,141 @@ class HMC_alter:
         if show_energy_plot:
             az.plot_energy(idata)
             plt.show()
+
+def sig4_fun(theta, x):
+    """4-parameter sigmoid: offset + amplitude * logistic(slope * (x - midpoint)).
+
+    Parameterisation keeps the first 3 parameters identical to `sig_fun`:
+      theta[0] = amplitude
+      theta[1] = slope
+      theta[2] = midpoint
+      theta[3] = offset (new)
+    """
+    return theta[3] + jnp.divide(theta[0], (1.0 + jnp.exp(-theta[1] * (x - theta[2]))))
+
+class HMC_alter_sig4:
+    """HMC pseudo-sampler for the 4-parameter sigmoid mean function.
+
+    This is an *add-on* class: it does not modify `HMC_alter` and therefore does
+    not change any existing behaviour. It is only used when `func.__name__ == "sig4_fun"`.
+    """
+
+    def __init__(self, W, Y, func, scale_eps, me_prior, initial_param, group_sizes):
+        self.func = func
+        self.scale_eps = scale_eps
+        self.me_prior = me_prior
+        self.initial_param = initial_param
+        self.group_sizes = group_sizes
+
+        if self.func.__name__ != "sig4_fun":
+            raise ValueError('HMC_alter_sig4 expects func named "sig4_fun".')
+
+        # Flatten grouped inputs
+        self.W = np.concatenate(W)
+        self.Y = np.concatenate(Y)
+        self.N = len(self.W)
+
+        # Stan model specific to sig4
+        self.stan_file = "hmc_model_berkson_sig4.stan"
+
+        model_code = """functions {
+                    real sig4_fun(vector theta, real x) {
+                        return theta[4] + theta[1] * inv_logit(theta[2] * (x - theta[3]));
+                    }
+                    }
+
+                    data {
+                    int<lower=1> N;
+                    vector[N] W;
+                    vector[N] Y;
+                    real<lower=0> me_prior;
+                    real<lower=0> scale_eps;
+                    vector[4] initial_param;
+                    }
+
+                    parameters {
+                    vector[N] Z;
+                    vector[4] theta;
+                    }
+
+                    transformed parameters {
+                    vector[N] X;
+                    vector[N] mu;
+                    X = W + Z * me_prior;
+                    for (n in 1:N) {
+                        mu[n] = sig4_fun(theta, X[n]);
+                    }
+                    }
+
+                    model {
+                    Z ~ normal(0, 1);
+                    theta ~ normal(initial_param, 1);
+                    Y ~ normal(mu, scale_eps);
+                    }
+                    """
+
+        with open(self.stan_file, "w") as f:
+            f.write(model_code)
+
+        self.model = CmdStanModel(stan_file=self.stan_file)
+
+    def sample(self, Niter, Nburn, num_pseudos, seed):
+        fit = self.model.sample(
+            data={
+                "N": self.N,
+                "W": self.W,
+                "Y": self.Y,
+                "me_prior": float(self.me_prior),
+                "scale_eps": float(self.scale_eps),
+                "initial_param": np.asarray(self.initial_param, dtype=float),
+            },
+            seed=seed,
+            chains=1,
+            iter_sampling=Niter,
+            iter_warmup=Nburn,
+            show_progress=False,
+        )
+
+        # Extract posterior draws
+        X_samples = fit.stan_variable("X")        # (draws, N)
+        theta_samples = fit.stan_variable("theta")  # (draws, 4)
+
+        # Match `HMC_alter`'s 2nd return value (`X_reshape`)
+        total_M = X_samples.shape[0]
+        X_reshape = X_samples.reshape((total_M, -1, self.group_sizes))
+        X_reshape = np.transpose(X_reshape, axes=(1, 2, 0)).reshape((-1, self.group_sizes * total_M))
+
+        # Randomly select draws to generate pseudo covariates
+        rng = np.random.default_rng(seed)
+        selected_indices = rng.choice(X_samples.shape[0], size=num_pseudos, replace=False)
+        selected_X = X_samples[selected_indices, :]
+
+        X_pseudo = np.array(selected_X).reshape((num_pseudos, -1, self.group_sizes))
+        X_pseudo = np.transpose(X_pseudo, axes=(1, 2, 0)).reshape((-1, self.group_sizes * num_pseudos))
+
+        return X_pseudo, X_reshape, theta_samples
+
+    def plot_trace(self, Niter, Nburn, seed):
+        fit = self.model.sample(
+            data={
+                "N": self.N,
+                "W": self.W,
+                "Y": self.Y,
+                "me_prior": float(self.me_prior),
+                "scale_eps": float(self.scale_eps),
+                "initial_param": np.asarray(self.initial_param, dtype=float),
+            },
+            seed=seed,
+            chains=4,
+            iter_sampling=Niter,
+            iter_warmup=Nburn,
+            show_progress=False,
+        )
+
+        idata = az.from_cmdstanpy(
+            fit,
+            coords={"theta_dim": [0, 1, 2, 3]},
+            dims={"theta": ["theta_dim"]},
+        )
+        az.plot_trace(idata, var_names=["theta"])
+        plt.show()
